@@ -23,7 +23,7 @@ class ImageComposer
     }
 
     /**
-     * @param  array<int,array{lines:string[],size:int,x:int,dy:int,baseline:int,font:string,color:string,align:string}>  $layers
+     * @param  array<int,array{lines:string[],size:int,x:int,dy:int,baseline:int,font:string,color:string,align:string,highlights?:array<int,array{0:int,1:int,2:int,3:int}>,highlight_color?:string}>  $layers
      */
     public function compose(string $templatePath, int $width, int $height, ?string $background, array $layers, string $outputPath): void
     {
@@ -54,11 +54,21 @@ class ImageComposer
         }
     }
 
-    /** @param array{lines:string[],size:int,x:int,dy:int,baseline:int,font:string,color:string,align:string} $layer */
+    /** @param array{lines:string[],size:int,x:int,dy:int,baseline:int,font:string,color:string,align:string,highlights?:array<int,array{0:int,1:int,2:int,3:int}>,highlight_color?:string} $layer */
     private function text(\GdImage $canvas, array $layer): void
     {
         if ($layer['lines'] === []) {
             return;
+        }
+
+        // The boxes go first, so every line's text lands on top of its own box.
+        if (($layer['highlights'] ?? []) !== []) {
+            [$r, $g, $b, $a] = Color::parse($layer['highlight_color']);
+            $fill = imagecolorallocatealpha($canvas, $r, $g, $b, $a);
+
+            foreach ($layer['highlights'] as [$x, $y, $width, $height]) {
+                imagefilledrectangle($canvas, $x, $y, $x + $width - 1, $y + $height - 1, $fill);
+            }
         }
 
         [$r, $g, $b, $a] = Color::parse($layer['color']);

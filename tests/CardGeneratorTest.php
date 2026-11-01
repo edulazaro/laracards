@@ -5,6 +5,7 @@ namespace EduLazaro\Laracards\Tests;
 use EduLazaro\Laracards\Card;
 use EduLazaro\Laracards\CardGenerator;
 use EduLazaro\Laracards\Contracts\Renderer;
+use EduLazaro\Laracards\Support\TextFitter;
 
 class CardGeneratorTest extends TestCase
 {
@@ -69,6 +70,16 @@ class CardGeneratorTest extends TestCase
         $this->assertMatchesRegularExpression('/<tspan x="80" dy="0">/', $svg);
         $this->assertGreaterThan(1, substr_count($svg, '<tspan'));
         $this->assertStringNotContainsString('{{title_font_size}}', $svg);
+    }
+
+    public function test_no_whitespace_sits_between_lines_to_push_centred_text_aside(): void
+    {
+        $this->generator()->generate($this->card());
+
+        $svg = $this->renderer->lastSvg();
+
+        $this->assertGreaterThan(1, substr_count($svg, '<tspan'));
+        $this->assertDoesNotMatchRegularExpression('/<\/tspan>\s+<tspan/', $svg);
     }
 
     public function test_the_background_is_embedded_as_a_data_uri(): void
@@ -160,6 +171,67 @@ class CardGeneratorTest extends TestCase
 
         $this->assertStringContainsString('y="300"', $svg);
         $this->assertStringContainsString('y="' . (300 + 2 * (int) round(60 * 1.2)) . '"', $svg);
+    }
+
+    public function test_a_highlighted_line_gets_a_box_as_wide_as_its_text(): void
+    {
+        config()->set('laracards.templates.post.fit.title', [
+            'font' => 'default', 'x' => 600, 'max_width' => 900, 'max_lines' => 3,
+            'sizes' => [60], 'line_height' => 1.5, 'baseline' => 200, 'align' => 'center',
+            'highlight' => ['padding_x' => 10, 'padding_y' => 6],
+        ]);
+
+        file_put_contents(
+            $this->workspace . '/templates/post.svg',
+            '<svg xmlns="http://www.w3.org/2000/svg"><g fill="#f00">{{title_highlights}}</g><text y="{{title_baseline}}" text-anchor="middle">{{title_tspans}}</text></svg>'
+        );
+
+        $this->generator()->generate($this->card(['title' => 'Corto']));
+
+        $fitter = new TextFitter((string) config('laracards.fonts.default'));
+        $width = $fitter->width('Corto', 60);
+        $metrics = $fitter->metrics(60);
+
+        $this->assertStringContainsString(sprintf(
+            '<rect x="%d" y="%d" width="%d" height="%d"/>',
+            600 - intdiv($width, 2) - 10,
+            200 - $metrics['ascent'] - 6,
+            $width + 20,
+            $metrics['ascent'] + $metrics['descent'] + 12,
+        ), $this->renderer->lastSvg());
+    }
+
+    public function test_every_line_gets_its_own_box_one_line_apart(): void
+    {
+        config()->set('laracards.templates.post.fit.title', [
+            'font' => 'default', 'x' => 80, 'max_width' => 500, 'max_lines' => 4,
+            'sizes' => [40], 'line_height' => 1.5, 'baseline' => 200, 'highlight' => true,
+        ]);
+
+        file_put_contents(
+            $this->workspace . '/templates/post.svg',
+            '<svg xmlns="http://www.w3.org/2000/svg"><g>{{title_highlights}}</g><text y="{{title_baseline}}">{{title_tspans}}</text></svg>'
+        );
+
+        $this->generator()->generate($this->card(['title' => str_repeat('palabra ', 8)]));
+
+        preg_match_all('/<rect x="(\d+)" y="(\d+)"/', $this->renderer->lastSvg(), $boxes);
+
+        $this->assertGreaterThan(1, count($boxes[0]));
+        $this->assertSame(array_fill(0, count($boxes[1]), '70'), $boxes[1]);
+        $this->assertSame(60, (int) $boxes[2][1] - (int) $boxes[2][0]);
+    }
+
+    public function test_without_a_highlight_rule_there_are_no_boxes(): void
+    {
+        file_put_contents(
+            $this->workspace . '/templates/post.svg',
+            '<svg xmlns="http://www.w3.org/2000/svg"><text>{{title_tspans}}</text></svg>'
+        );
+
+        $this->generator()->generate($this->card());
+
+        $this->assertStringNotContainsString('<rect', $this->renderer->lastSvg());
     }
 
     public function test_editing_the_template_makes_every_card_stale(): void

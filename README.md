@@ -157,7 +157,29 @@ Every block also exposes `{key}_bottom`, which is where it actually ends. That i
 </g>
 ```
 
-Alongside those, a fit rule also fills `{key}_tspans`, `{key}_font_size` and `{key}_line_count`.
+Alongside those, a fit rule also fills `{key}_tspans`, `{key}_font_size` and `{key}_line_count`, and `{key}_highlights` when it asks for [highlighted lines](#highlighted-lines).
+
+## Highlighted lines
+
+A headline set on bars of colour, one per line and as wide as that line's text, is the marker-pen look of a lot of blog covers. SVG cannot draw it on its own, because it cannot measure its own text, so the fit rule does it: add `highlight` and the template gets `{key}_highlights`, one `<rect>` per line.
+
+```php
+'title' => [
+    'font' => 'title', 'x' => 600, 'max_width' => 1000, 'max_lines' => 3,
+    'sizes' => [80, 70, 60, 52], 'line_height' => 1.45, 'baseline' => 150,
+    'align' => 'center',
+    'highlight' => ['padding_x' => 12, 'padding_y' => 10],
+],
+```
+
+```xml
+<g fill="{{accent}}">{{title_highlights}}</g>
+<text x="600" y="{{title_baseline}}" text-anchor="middle" font-size="{{title_font_size}}" fill="#fff">{{title_tspans}}</text>
+```
+
+The boxes go before the text in the template, so the text lands on top. Their height comes from the face's real ascent and descent plus `padding_y`, and their width from the measured line plus `padding_x` on each side. `align` tells them how the text is anchored on `x`, so a template that centres with `text-anchor="middle"` needs `'align' => 'center'` too. `'highlight' => true` takes the default padding, 10 and 6 pixels. A block needs a `baseline`, or a place in a `stack`, for its boxes to be placed.
+
+In an image template the boxes are drawn with GD behind each line, in the colour given as `'highlight' => ['color' => '#2563eb']`.
 
 ## Image templates, no SVG and no binary
 

@@ -283,9 +283,19 @@ class CardGenerator
                 );
             }
 
-            $out[$field . '_tspans'] = implode("\n      ", $tspans);
+            // Joined with nothing between them. Whitespace there becomes a space at the end
+            // of every line but the last, and a centred or right-aligned line counts it,
+            // which shifts all of them but the last by half a space.
+            $out[$field . '_tspans'] = implode('', $tspans);
             $out[$field . '_font_size'] = (string) $block['size'];
             $out[$field . '_line_count'] = (string) count($block['lines']);
+
+            if ($block['baseline'] !== null && ! empty($block['rules']['highlight'])) {
+                $out[$field . '_highlights'] = implode("\n      ", array_map(
+                    fn (array $box) => sprintf('<rect x="%d" y="%d" width="%d" height="%d"/>', ...$box),
+                    $this->highlights($block),
+                ));
+            }
 
             if ($block['baseline'] !== null) {
                 $out[$field . '_baseline'] = (string) $block['baseline'];
@@ -301,11 +311,60 @@ class CardGenerator
     }
 
     /**
+     * One box behind each line, as wide as the line's measured text: the highlighted
+     * headline, a marker pen run over each line. An SVG cannot draw it on its own,
+     * since it cannot measure its text, so the boxes are worked out here.
+     *
+     * The template still decides where the text goes: 'align' only tells the boxes
+     * how the lines are anchored on 'x', so an SVG centring them with
+     * text-anchor="middle" needs 'align' => 'center' as well.
+     *
+     * @param  array<string,mixed>  $block
+     * @return array<int,array{0:int,1:int,2:int,3:int}> x, y, width and height of each box.
+     */
+    private function highlights(array $block): array
+    {
+        $rules = is_array($block['rules']['highlight'] ?? null) ? $block['rules']['highlight'] : [];
+        $paddingX = (int) ($rules['padding_x'] ?? 10);
+        $paddingY = (int) ($rules['padding_y'] ?? 6);
+        $metrics = $block['fitter']->metrics($block['size']);
+        $align = $this->align($block['rules']);
+        $boxes = [];
+
+        foreach ($block['lines'] as $index => $line) {
+            $width = $block['fitter']->width($line, $block['size']);
+            $left = match ($align) {
+                'center' => $block['x'] - intdiv($width, 2),
+                'right' => $block['x'] - $width,
+                default => $block['x'],
+            };
+            $baseline = $block['baseline'] + $index * $block['dy'];
+
+            $boxes[] = [
+                $left - $paddingX,
+                $baseline - $metrics['ascent'] - $paddingY,
+                $width + 2 * $paddingX,
+                $metrics['ascent'] + $metrics['descent'] + 2 * $paddingY,
+            ];
+        }
+
+        return $boxes;
+    }
+
+    /** @param array<string,mixed> $rules */
+    private function align(array $rules): string
+    {
+        $align = $rules['align'] ?? 'left';
+
+        return in_array($align, ['left', 'center', 'right'], true) ? $align : 'left';
+    }
+
+    /**
      * Turns the layout into drawable layers for an image template, which has
      * no SVG to carry colour, alignment or position.
      *
      * @param  array<string,array<string,mixed>>  $layout
-     * @return array<int,array{lines:string[],size:int,x:int,dy:int,baseline:int,font:string,color:string,align:string}>
+     * @return array<int,array{lines:string[],size:int,x:int,dy:int,baseline:int,font:string,color:string,align:string,highlights:array<int,array{0:int,1:int,2:int,3:int}>,highlight_color:string}>
      */
     private function layers(string $template, array $layout): array
     {
@@ -320,6 +379,8 @@ class CardGenerator
                 throw new RuntimeException("Laracards: '{$field}' in the image template '{$template}' needs a 'baseline', or to be listed under 'stack'.");
             }
 
+            $highlight = $block['rules']['highlight'] ?? null;
+
             $layers[] = [
                 'lines' => $block['lines'],
                 'size' => $block['size'],
@@ -328,9 +389,9 @@ class CardGenerator
                 'baseline' => $block['baseline'],
                 'font' => $block['fitter']->fontPath(),
                 'color' => (string) ($block['rules']['color'] ?? '#ffffff'),
-                'align' => in_array($block['rules']['align'] ?? 'left', ['left', 'center', 'right'], true)
-                    ? (string) ($block['rules']['align'] ?? 'left')
-                    : 'left',
+                'align' => $this->align($block['rules']),
+                'highlights' => empty($highlight) ? [] : $this->highlights($block),
+                'highlight_color' => (string) (is_array($highlight) ? ($highlight['color'] ?? '#000000') : '#000000'),
             ];
         }
 

@@ -66,6 +66,21 @@ class ImageTemplateTest extends TestCase
         $this->assertEqualsWithDelta(100, $box['left'], 6);
     }
 
+    public function test_highlighted_lines_are_drawn_behind_the_text_in_their_colour(): void
+    {
+        config()->set('laracards.templates.og.fit.title.highlight', ['color' => '#ff0000', 'padding_x' => 12, 'padding_y' => 6]);
+
+        $path = $this->generate(['title' => 'Resaltado']);
+        $box = $this->inkBox($path);
+        $image = imagecreatefrompng($path);
+        $middle = intdiv($box['top'] + $box['bottom'], 2);
+
+        $this->assertSame([255, 0, 0], $this->rgb($image, $box['left'] - 6, $middle), 'The box should reach past the text.');
+        $this->assertSame([10, 10, 10], $this->rgb($image, $box['left'] - 40, $middle), 'Outside the box the template should show.');
+
+        imagedestroy($image);
+    }
+
     public function test_a_stack_centres_the_whole_group_vertically(): void
     {
         config()->set('laracards.templates.og.fit.title.baseline', null);
@@ -216,6 +231,14 @@ class ImageTemplateTest extends TestCase
         }
 
         return (string) $this->app->make(CardGenerator::class)->generate($card, true);
+    }
+
+    /** @return array{0:int,1:int,2:int} */
+    private function rgb(\GdImage $image, int $x, int $y): array
+    {
+        $rgb = imagecolorat($image, $x, $y);
+
+        return [($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF];
     }
 
     /** @param array{0:int,1:int,2:int,3:int} $rgba */
